@@ -391,7 +391,8 @@ inline void __IMB_UpdateExisting(const MqlRates &rates[], const int n,
       if(!fully_filled)
          pipeline_accepted=WB_Coord_OnIMBInteraction(g_imb_zones[z].direction,
                                    rates[bar_index].time,WB_RuntimeTF(),
-                                   g_imb_zones[z].id,g_imb_zones[z].third_time);
+                                   g_imb_zones[z].id,g_imb_zones[z].third_time,
+                                   g_imb_zones[z].edge);
       if(pipeline_accepted)
          __IMB_RevealForPipeline(z,rates,n,bar_index,tf_seconds,
                                  (WB_RuntimeTF()==PERIOD_M15 ?

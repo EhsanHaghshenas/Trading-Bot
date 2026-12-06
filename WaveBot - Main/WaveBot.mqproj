@@ -258,27 +258,7 @@
       "relative_to_project":false
     },
     {
-      "path":"MQL5\\Include\\WaveBot\\Trigger.mqh",
-      "compile":false,
-      "relative_to_project":false
-    },
-    {
-      "path":"MQL5\\Include\\WaveBot\\TriggerSLTP.mqh",
-      "compile":false,
-      "relative_to_project":false
-    },
-    {
-      "path":"MQL5\\Include\\WaveBot\\TriggerStatement.mqh",
-      "compile":false,
-      "relative_to_project":false
-    },
-    {
       "path":"MQL5\\Include\\WaveBot\\FSMS_Lifecycle.mqh",
-      "compile":false,
-      "relative_to_project":false
-    },
-    {
-      "path":"MQL5\\Include\\WaveBot\\TriggerM15SignalGate.mqh",
       "compile":false,
       "relative_to_project":false
     },
@@ -294,16 +274,6 @@
     },
     {
       "path":"MQL5\\Include\\WaveBot\\Majicflip.mqh",
-      "compile":false,
-      "relative_to_project":false
-    },
-    {
-      "path":"MQL5\\Include\\WaveBot\\Trigger_Type1.mqh",
-      "compile":false,
-      "relative_to_project":false
-    },
-    {
-      "path":"MQL5\\Include\\WaveBot\\Trigger_Type2.mqh",
       "compile":false,
       "relative_to_project":false
     },
@@ -324,6 +294,26 @@
     },
     {
       "path":"MQL5\\Include\\WaveBot\\Imbalance.mqh",
+      "compile":false,
+      "relative_to_project":false
+    },
+    {
+      "path":"MQL5\\Include\\WaveBot\\Coordinator.mqh",
+      "compile":false,
+      "relative_to_project":false
+    },
+    {
+      "path":"MQL5\\Include\\WaveBot\\WB5NativeBridge.mqh",
+      "compile":false,
+      "relative_to_project":false
+    },
+    {
+      "path":"MQL5\\Include\\WaveBot\\TriggerType1.mqh",
+      "compile":false,
+      "relative_to_project":false
+    },
+    {
+      "path":"MQL5\\Include\\WaveBot\\WB5Visual.mqh",
       "compile":false,
       "relative_to_project":false
     }

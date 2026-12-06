@@ -108,6 +108,7 @@ inline void SR_OnBar_UP(const MqlRates &rates[], const int n, const int j, const
                           rates[t_idx].time, p_top,
                           rates[j].time,    p_bottom);
             g_sr_sw_up_drawn_seed = seed_t;
+            WB5N_OnNativeSR(DIR_UP,rates[j].time,level_top,g_sr_up_counter);
             standard_created=true;
             // A normal Hunter path can already have fulfilled the pending
             // PB continuation; never draw the same SR twice on this candle.
@@ -148,6 +149,7 @@ inline void SR_OnBar_UP(const MqlRates &rates[], const int n, const int j, const
             __SR_DrawRect("SR_U_"+IntegerToString(g_sr_up_counter),
                           anchor_time,top,rates[j].time,bottom);
             Race_ContinuationMarkSR(DIR_UP);
+            WB5N_OnNativeSR(DIR_UP,rates[j].time,level,g_sr_up_counter);
             TC_OnNewStrongRange(DIR_UP,rates,n,j);
             SRMIT_OnNewSR_UP(g_sr_up_counter,top,bottom,rates[j].time,
                              rates[j].close>top);
@@ -184,6 +186,7 @@ inline void SR_OnBar_DOWN(const MqlRates &rates[], const int n, const int j, con
                           rates[t_idx].time, p_top,
                           rates[j].time,    p_bottom);
             g_sr_sw_dn_drawn_seed = seed_t;
+            WB5N_OnNativeSR(DIR_DOWN,rates[j].time,level_bottom,g_sr_dn_counter);
             standard_created=true;
             if(Race_ContinuationSREligible(DIR_DOWN,rates[j].time))
                Race_ContinuationMarkSR(DIR_DOWN);
@@ -218,6 +221,7 @@ inline void SR_OnBar_DOWN(const MqlRates &rates[], const int n, const int j, con
             __SR_DrawRect("SR_D_"+IntegerToString(g_sr_dn_counter),
                           anchor_time,top,rates[j].time,bottom);
             Race_ContinuationMarkSR(DIR_DOWN);
+            WB5N_OnNativeSR(DIR_DOWN,rates[j].time,level,g_sr_dn_counter);
             TC_OnNewStrongRange(DIR_DOWN,rates,n,j);
             SRMIT_OnNewSR_DN(g_sr_dn_counter,top,bottom,rates[j].time,
                              rates[j].close<bottom);

@@ -444,7 +444,8 @@ inline void WBC_InitializeChildForParent(const datetime bar_time)
    g_wbc_child_stage=WB_COORD_CHILD_WAIT_TC;
 }
 
-inline bool WBC_ChildTriggerReady(const datetime event_time,const string source)
+inline bool WBC_ChildTriggerReady(const datetime event_time,const string source,
+                                  const ulong exact_msc)
 {
    // One-shot belongs to the CURRENT child attempt, not to the lifetime of
    // the M15 parent generation.  WAIT_IMB -> TRIGGER_READY is atomic.
@@ -457,7 +458,7 @@ inline bool WBC_ChildTriggerReady(const datetime event_time,const string source)
 
    g_wbc_child_stage=WB_COORD_CHILD_TRIGGER_READY;
    g_wbc_child_last_trigger_time=event_time;
-   T1_OnTriggerReady(g_wbc_child_direction,event_time,g_wbc_child_generation);
+   T1_OnTriggerReady(g_wbc_child_direction,event_time,g_wbc_child_generation,exact_msc);
    WBC_DrawStage("TRIGGER READY",event_time,g_wbc_child_direction,4,clrMagenta,
                  "source="+source+" generation="+g_wbc_child_generation);
    if(InpDebugPrints)
@@ -651,7 +652,7 @@ inline void WB_Coord_OnIMBZoneState(const string zone_id,const Direction dir,
 
 inline bool WB_Coord_OnIMBInteraction(const Direction dir,const datetime event_time,
                                       const ENUM_TIMEFRAMES source_tf,const string zone_id,
-                                      const datetime zone_third_time)
+                                      const datetime zone_third_time,const double zone_edge)
 {
    if(!g_wbc_instance_ready || event_time<=0) return false;
    if(g_wbc_parent_role && source_tf==PERIOD_M15)
@@ -702,7 +703,9 @@ inline bool WB_Coord_OnIMBInteraction(const Direction dir,const datetime event_t
       return false;
    // C4 and TRIGGER_READY are one atomic state transition.  If C4 is
    // accepted, trigger evaluation permission MUST become active immediately.
-   if(!WBC_ChildTriggerReady(event_time,"M1_IMB_"+zone_id))
+   const ulong touch_msc=T1_FirstM1IMBTouchMsc(g_wbc_scan_symbol,event_time,
+                                                dir,zone_edge);
+   if(!WBC_ChildTriggerReady(event_time,"M1_IMB_"+zone_id,touch_msc))
       return false;
    WBC_DrawStage("C4 M1 IMB HIT",event_time,dir,3,clrGold,
                  "zone="+zone_id+" generation="+g_wbc_child_generation);

@@ -22,15 +22,23 @@ input bool             InpDrawOnlyChartSymbol      = true;
 input int              InpLookbackBars             = 20000;
 input int              InpMaxBarsInWave            = 1000;
 input bool             InpDrawMarkers              = true;
+input bool InpEnableFiveSecondVisual = true; // custom S5 OHLC chart from REAL ticks (M1 producer)
+input bool InpS5ChartAnalysisMode     = false; // true ONLY when attached to WB5_* custom M1 chart
+input int  InpS5NativeRefreshEveryBars = 12; // full native wave scan every N closed S5 bars
+// The exact core WaveBot StrongRange signal source is recommended; it must be
+// published by a WaveBot instance on the synthetic WB5_* chart first.
+enum WB5_SIGNAL_SOURCE { WB5_SIGNAL_NATIVE=0, WB5_SIGNAL_TICK=1 };
+input WB5_SIGNAL_SOURCE InpFiveSecondSignalSource=WB5_SIGNAL_NATIVE;
 input bool             InpDebugPrints              = true;
 input Direction        InpDirection                = DIR_DOWN;
-input datetime         InpScanFromDate             = D'2026.01.01 00:00:00'; // adjustable start; older dates require complete MT5 history
+input datetime         InpScanFromDate             = D'2026.09.20 00:00:00'; // adjustable start; older dates require complete MT5 history
 input datetime         InpStatementCloseDate        = 0; // 0 = newest closed candle for selected timeframe
 input bool             InpRequireCloseBreakAboveW2H1 = true;
 input bool             InpDrawExtLQ                = false;
 input color            InpExtLQColor               = clrMagenta;
 input bool             InpEnableHunterMarkers      = true;
 input bool             InpRunShadowBreakerOnce     = false;
+input bool             InpEnableClosedBarReconcile = true; // keep M1/M15 pipeline current on new closed bars
 
 // Single shared analysis engine; resolved from the FIRST EA dropdown.
 // InpTF is retained as a runtime alias for structural modules (NOT an input).
@@ -43,6 +51,8 @@ string g_wb_active_symbol = "";
 int g_scan_id = 0;
 bool g_once = false;
 bool g_sb_ran = false;
+datetime g_wb_last_reconciled_bar=0;
+int g_wb_s5_closed_bar_count=0;
 
 inline string WB_PrimaryInputSymbol()
 {
@@ -77,6 +87,7 @@ inline bool WB_RuntimeAllowMarkerRender()
 
 #define InpSymbol WB_ActiveSymbol()
 
+#include <WaveBot/WB5NativeBridge.mqh>
 #include <WaveBot/Utils.mqh>
 #include <WaveBot/Data.mqh>
 #include <WaveBot/Markers.mqh>
@@ -95,6 +106,15 @@ inline bool WB_RuntimeAllowMarkerRender()
 
 inline void ResolveWindow(datetime &start, datetime &stop)
 {
+   if(InpS5ChartAnalysisMode)
+   {
+      // The synthetic WB5 chart maps real 5-second bars to native M1 bars
+      // starting at 1970-01-02; do NOT compare these with real-year input dates.
+      start=D'1970.01.02 00:00:00';
+      stop=iTime(WB_PrimaryInputSymbol(),PERIOD_M1,1);
+      if(stop<start) stop=start;
+      return;
+   }
    start = InpScanFromDate;
    if(start <= 0) start = TimeCurrent();
    stop = InpStatementCloseDate;
@@ -232,6 +252,12 @@ inline void WB_RunAllMarketScans()
    datetime start=0,stop=0;
    ResolveWindow(start,stop);
    const ENUM_TIMEFRAMES tf=WB_RuntimeTF();
+   if(InpS5ChartAnalysisMode)
+   {
+      Markers_DeletePreviousAnalysisScanObjects();
+      if(!WB5N_BeginNativeChart())
+         Print("[WB5-NATIVE] Native diagnostic scan proceeds without signal export.");
+   }
    // Same chart-isolated engine on both timeframes: preview other symbols
    // first, then draw only the primary chart symbol (if requested).
    for(int pass=0;pass<2;pass++)
@@ -250,6 +276,7 @@ inline void WB_RunAllMarketScans()
             // only pipeline IMB visuals and coordinator stage labels.
             IMB_DeletePreviousMarkers();
             WB_Coord_DeletePipelineVisuals();
+            T1_DeleteTriggerMarkers();
          }
          datetime sym_stop=stop;
          if(InpStatementCloseDate<=0)
@@ -282,13 +309,28 @@ inline void WB_RunAllMarketScans()
             Print("[WB-ANALYSIS] Start ",sym," ",WB_RuntimeTFName(),
                   " from ",TimeToString(start,TIME_DATE|TIME_SECONDS),
                   " to ",TimeToString(sym_stop,TIME_DATE|TIME_SECONDS));
+         // Build every real 5s candle through the final CLOSED M1 minute,
+         // independently of Coordinator readiness, before the M1 replay.
+         if(tf==PERIOD_M1 && primary && !InpS5ChartAnalysisMode)
+         {
+            if(!T1_BuildFiveSecondHistory(sym,start,sym_stop))
+               Print("[WB5-GATE] Tick reconstruction incomplete. T is disabled.");
+         }
          IMB_BeginChronologicalScan(sym,tf,start,sym_stop);
          WB_RunMarketScan(sym,start,sym_stop);
+         if(tf==PERIOD_M1 && primary && !InpS5ChartAnalysisMode)
+         {
+            T1_FlushAllowedRanges((ulong)((long)sym_stop+60)*1000);
+            T1_SortTriggerEvents();
+         }
          IMB_FinalizeChronologicalScan(sym);
       }
    Markers_SetPreviewMode(false);
+   if(InpS5ChartAnalysisMode) WB5N_CommitNativeChart();
    WB_SetActiveSymbol(WB_PrimaryInputSymbol());
    g_once=true;
+   if(Markers_ShouldRender()) ChartRedraw(0);
+   g_wb_last_reconciled_bar=iTime(WB_PrimaryInputSymbol(),tf,1);
    if(InpDebugPrints)
       Print("[WB-ANALYSIS] Market-only historical ",WB_RuntimeTFName(),
             " pass completed. No trade or signal files.");
@@ -314,13 +356,36 @@ int OnInit()
       return INIT_PARAMETERS_INCORRECT;
    }
    InpTF=selected_tf;
-   WB_Coord_OnInstanceInit();
+   if(!InpS5ChartAnalysisMode && selected_tf==PERIOD_M1 &&
+      InpFiveSecondSignalSource==WB5_SIGNAL_NATIVE &&
+      !InpEnableFiveSecondVisual)
+   {
+      Print("[WB5-NATIVE] Visible five-second chart must be enabled for native SR signals.");
+      return INIT_PARAMETERS_INCORRECT;
+   }
+   if(InpS5ChartAnalysisMode)
+   {
+      if(StringFind(_Symbol,"WB5_")!=0 || chart_tf!=PERIOD_M1 ||
+         WB_PrimaryInputSymbol()!=_Symbol || InpEnableCentralMultiSymbol)
+      {
+         Print("[WB5-NATIVE] Use only on a WB5_* custom M1 chart; ",
+               "leave InpSymbol empty and multi-symbol OFF.");
+         return INIT_PARAMETERS_INCORRECT;
+      }
+      Print("[WB5-NATIVE] Running unmodified native WaveBot M1 wave scanner ",
+            "on each synthetic five-second candle. Native parent/trigger ",
+            "coordinator disabled; real M1 EA owns T signals.");
+   }
+   else
+      WB_Coord_OnInstanceInit();
    if(InpDebugPrints)
       Print("[WB-ANALYSIS] Chart=",_Symbol," / ",EnumToString(chart_tf),
             " | Selected=",WB_RuntimeTFName()," | Independent analysis instance.");
    g_once=false;
    g_sb_ran=false;
    g_scan_id=0;
+   g_wb_last_reconciled_bar=0;
+   g_wb_s5_closed_bar_count=0;
    WB_SetActiveSymbol(WB_PrimaryInputSymbol());
    WB_SelectAnalysisSymbols();
    Markers_SetNamespace("MAJ");
@@ -339,13 +404,57 @@ int OnInit()
    return INIT_SUCCEEDED;
 }
 
-void OnTick() {}
+void OnTick()
+{
+   if(g_once && WB_RuntimeTF()==PERIOD_M1 && !InpS5ChartAnalysisMode)
+      T1_PollFiveSecondLive();
+}
 
 void OnTimer()
 {
    if(g_once)
    {
-      if(WB_Coord_OnTimer())
+      if(WB_RuntimeTF()==PERIOD_M1 && !InpS5ChartAnalysisMode)
+         T1_PollFiveSecondLive();
+      if(!InpS5ChartAnalysisMode && WB_RuntimeTF()==PERIOD_M1 &&
+         InpFiveSecondSignalSource==WB5_SIGNAL_NATIVE)
+      {
+         const bool changed=T1_RefreshNativeArchive();
+         const bool first_ready=T1_NativeFirstReady();
+         if(first_ready)
+         {
+            // Rebuild M1 C4 permission chronology ONCE when the native
+            // S5 chart first publishes an independently committed archive.
+            g_once=false;
+            WB_RunAllMarketScans();
+            return;
+         }
+         if(changed && T1_IsArmed())
+         {
+            const ulong end=(ulong)((long)TimeCurrent()+1)*1000;
+            T1_FlushAllowedRanges(end);
+         }
+      }
+      const bool parent_changed=(InpS5ChartAnalysisMode ? false : WB_Coord_OnTimer());
+      bool newly_closed=false;
+      if(InpEnableClosedBarReconcile && InpStatementCloseDate<=0)
+      {
+         const datetime newest=iTime(WB_PrimaryInputSymbol(),WB_RuntimeTF(),1);
+         if(newest>0 && newest>g_wb_last_reconciled_bar)
+         {
+            if(InpS5ChartAnalysisMode)
+            {
+               g_wb_last_reconciled_bar=newest;
+               g_wb_s5_closed_bar_count++;
+               int cadence=InpS5NativeRefreshEveryBars;
+               if(cadence<1) cadence=1;
+               newly_closed=(g_wb_s5_closed_bar_count>=cadence);
+               if(newly_closed) g_wb_s5_closed_bar_count=0;
+            }
+            else newly_closed=true;
+         }
+      }
+      if(parent_changed || newly_closed)
       {
          g_once=false;
          WB_RunAllMarketScans();
@@ -374,8 +483,10 @@ void OnTimer()
 
 void OnDeinit(const int reason)
 {
+   if(!InpS5ChartAnalysisMode) WB5V_Close();
+   WB5N_Close();
    EventKillTimer();
-   WB_Coord_OnInstanceDeinit();
+   if(!InpS5ChartAnalysisMode) WB_Coord_OnInstanceDeinit();
    Markers_SetPreviewMode(false);
    WB_SetActiveSymbol(WB_PrimaryInputSymbol());
    WB_ApplyHiddenVisualPolicies();

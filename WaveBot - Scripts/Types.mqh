@@ -19,10 +19,12 @@ enum Direction
    DIR_DOWN = 1
 };
 
-// Trigger Type 1 completed-event contract.  Level names are direction-neutral:
-// UP => validation=InitialValidationLow, start=PullbackStartHigh,
-//       extreme=PullbackLow, final=FinalTriggerHigh.
-// DOWN is the exact High/Low mirror.
+// Trigger Type 1 completed-event contract (analysis only). Legacy fields remain
+// available to existing readers: validation_level = frozen original candle
+// trend reference, pullback_start_level = W3 breakout wick, pullback_extreme =
+// W2 wick, final_trigger_level = the ACTUAL completed path's reference.
+// completion_path disambiguates direct C1-HW/SW from the confirmed opposite
+// candle-trend reference alternative. UP and DOWN are exact wick mirrors.
 struct T1TriggerEvent
 {
    int candidate_id;
@@ -35,6 +37,9 @@ struct T1TriggerEvent
    double pullback_start_level;
    double pullback_extreme;
    double final_trigger_level;
+   string completion_path;       // "SW" or "OPPOSITE_REF"
+   double c1_hw_reference;      // frozen direct SW boundary
+   double opposite_reference;   // 0 until the opposite trend is confirmed
 };
 
 // Central M15 -> M1 analytical coordination callbacks.  The declarations live
@@ -52,7 +57,7 @@ void WB_Coord_OnIMBZoneState(const string zone_id,const Direction dir,
                              const bool active);
 bool WB_Coord_OnIMBInteraction(const Direction dir,const datetime event_time,
                                const ENUM_TIMEFRAMES source_tf,const string zone_id,
-                               const datetime zone_third_time);
+                               const datetime zone_third_time,const double zone_edge);
 void WB_Coord_OnBarAfterIMB(const string sym,const ENUM_TIMEFRAMES tf,
                             const datetime bar_time);
 void WB_Coord_ResetScan(const string sym,const ENUM_TIMEFRAMES tf);
@@ -64,7 +69,20 @@ bool WB_Coord_OnTimer();
 // TRIGGER_READY state and is stopped by child/parent pipeline resets.
 void T1_ResetGlobals();
 void T1_OnTriggerReady(const Direction dir,const datetime event_time,
-                       const string generation);
+                       const string generation,const ulong exact_msc);
+ulong T1_FirstM1IMBTouchMsc(const string sym,const datetime minute,
+                             const Direction dir,const double edge);
+bool T1_BuildFiveSecondHistory(const string sym,const datetime from,
+                                const datetime last_closed_m1);
+void T1_PollFiveSecondLive();
+void T1_FlushAllowedRanges(const ulong exclusive_end_msc);
+void T1_SortTriggerEvents();
+void T1_DeleteTriggerMarkers();
+int T1_GetFiveSecondBarCount();
+bool T1_GetFiveSecondBar(const int chronological_index,MqlRates &out);
+int T1_GetFiveSecondMTCCount();
+bool T1_GetFiveSecondMTC(const int index,Direction &dir,
+                         ulong &tick_msc,datetime &candle_time,string &reason);
 void T1_OnPipelineReset(const datetime event_time,const string reason);
 bool T1_IsArmed();
 int T1_TriggerEventCount();
